@@ -5,6 +5,10 @@
   SB.views.clubshot = function (main) {
     const o = SB.state.settings.clubshot;
     const P = SB.clubshot.pro;
+    main.append(h('div', { class: 'hinweis clubwerbung' },
+      h('b', null, t('Mit Clubshot mehr aus dem Schießbuch machen.')), ' ',
+      t('Mit einem bestehenden Clubshot-Abo stehen dir mehr Disziplinen zur Verfügung.'), ' ',
+      h('a', { href: 'https://demo.myclubshot.de', target: '_blank', rel: 'noopener noreferrer' }, t('Clubshot ansehen'))));
     if (!o.proUrl) o.proUrl = P.ENDPOINT;
 
     // ---------- Übertragung mit Token ----------
@@ -21,10 +25,18 @@
     const userHidden = h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'Clubshot', tabindex: '-1', 'aria-hidden': 'true', readonly: true,
       style: { position: 'absolute', opacity: '0', width: '1px', height: '1px', pointerEvents: 'none' } });
     const tokenIn = h('input', { class: 'inp', type: 'password', name: 'password', autocomplete: 'current-password', autocapitalize: 'none', spellcheck: 'false', value: o.token || '', placeholder: t('Token einfügen'), 'aria-label': t('Token'),
-      oninput: (ev) => { o.token = ev.target.value.trim(); SB.save(); } });
+      oninput: (ev) => { o.token = ev.target.value.trim(); SB.save(); zeichneTokenHinweis(); } });
+    // OBS-002: Ohne Tresor liegt der Token im Klartext des Browser-Speichers – darauf hinweisen statt still zu verschlüsseln
+    const tokenHinweis = h('div', { class: 'hinweis', style: { marginTop: '6px' } });
+    const zeichneTokenHinweis = () => {
+      const anzeigen = !!o.token && !(SB.tresor && SB.tresor.aktiv());
+      tokenHinweis.style.display = anzeigen ? '' : 'none';
+      if (anzeigen) tokenHinweis.textContent = t('Ohne Tresor liegt der Token nur im Browser-Speicher dieses Geräts. Mit dem Tresor (Menü › Tresor) wird er verschlüsselt gespeichert.');
+    };
+    zeichneTokenHinweis();
     const tokenForm = h('form', { onsubmit: (ev) => {
       ev.preventDefault();
-      o.token = tokenIn.value.trim(); SB.save(); drawPro();
+      o.token = tokenIn.value.trim(); SB.save(); drawPro(); zeichneTokenHinweis();
       ui.toast(o.token ? t('Token gespeichert.') : t('Token entfernt.'));
     } },
     userHidden,
@@ -120,8 +132,9 @@
       ui.field(t('Adresse deiner Clubshot-Instanz'), ui.text(o.url, (v) => { o.url = v.trim(); SB.clubshot.reset(); SB.save(); chkUrl(); }, { type: 'url', placeholder: 'https://verein.myclubshot.de', inputmode: 'url', autocapitalize: 'none', spellcheck: 'false' })),
       urlWarn,
       h('div', { class: 'zwei' },
-        ui.field(t('Benutzername oder E-Mail'), ui.text(o.user, (v) => { o.user = v; SB.save(); }, { autocomplete: 'username', autocapitalize: 'none' })),
-        h('label', { class: 'f' }, h('span', null, t('Passwort (wird nicht gespeichert)')), pass)),
+        ui.field(t('Benutzername'), ui.text(o.user, (v) => { o.user = v; SB.save(); }, { autocomplete: 'username', autocapitalize: 'none' })),
+        h('label', { class: 'f' }, h('span', null, t('Passwort')), pass)),
+      h('div', { class: 'muted', style: { fontSize: '13px', margin: '-4px 0 6px' } }, t('Benutzername oder E-Mail. Das Passwort wird nicht gespeichert.')),
       h('label', { class: 'f', style: { display: 'flex', gap: '10px', alignItems: 'center', margin: '6px 0' } },
         h('input', { type: 'checkbox', style: { width: '22px', height: '22px', minHeight: 0 }, checked: !!o.alle, onchange: (e) => { o.alle = e.target.checked; SB.save(); } }),
         h('span', { style: { margin: 0, color: 'var(--ink)' } }, t('Auch noch nicht unterschriebene Einträge anbieten'))),
@@ -134,12 +147,13 @@
       h('h3', { style: { marginTop: 0 } }, t('Übertragung mit Token (Schießbuch PRO Sync)')),
       h('p', { class: 'muted', style: { marginTop: 0 } }, t('Sendet abgeschlossene (unterschriebene) Einträge mit deinem persönlichen Token an Clubshot. Ohne Verbindung wird später nachgeholt.')),
       tokenForm,
+      tokenHinweis,
       erweitert,
       proStatus,
       h('div', { class: 'btnzeile voll' },
         h('button', { class: 'btn sek', type: 'button', onclick: proTest }, t('Verbindung testen')),
         h('button', { class: 'btn', type: 'button', onclick: proSend }, SB.icon('sync'), t('Jetzt senden'))),
-      h('div', { class: 'hilfe muted', style: { fontSize: '13px' } }, t('Der Token wird in diesem Browser gespeichert und ist Teil des Backups – das Backup deshalb sicher aufbewahren, am besten verschlüsselt. Unterschriften und Trefferbilder werden nicht übertragen. Bei Verdacht auf Missbrauch den Token in Clubshot erneuern.')),
+      h('div', { class: 'hilfe muted', style: { fontSize: '13px' } }, t('Der Token wird in diesem Browser gespeichert, ist aber nicht Teil des Backups – nach dem Einspielen auf einem neuen Gerät trägst du ihn neu ein. Unterschriften und Trefferbilder werden nicht übertragen. Bei Verdacht auf Missbrauch den Token in Clubshot erneuern.')),
       h('div', { style: { height: '14px' } }),
       login);
   };

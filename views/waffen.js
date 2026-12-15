@@ -22,10 +22,11 @@
       return h('button', { class: 'eintrag', type: 'button', onclick: () => SB.openWaffe(w.id), style: w.archiviert ? { opacity: '.6' } : null },
         h('div', null,
           h('div', { class: 't1' }, (w.hersteller && w.name && w.name.toLowerCase().indexOf(w.hersteller.toLowerCase()) !== 0 ? w.hersteller + ' ' : '') + (w.name || t('(ohne Name)')), ' ', h('span', { class: 'b' }, w.art)),
-          h('div', { class: 't2' }, [w.kaliber, w.serial ? 'SN ' + w.serial : '', w.gewicht ? SB.fmtNum(w.gewicht) + ' g' : '', w.abzug ? t('Abzug') + ' ' + SB.fmtNum(w.abzug) + ' g' : ''].filter(Boolean).join(' · ')),
+          h('div', { class: 't2' }, [w.kaliber, w.serial ? 'SN ' + SB.sperre.maske(w.serial) : '', w.gewicht ? SB.fmtNum(w.gewicht) + ' g' : '', w.abzug ? t('Abzug') + ' ' + SB.fmtNum(w.abzug) + ' g' : ''].filter(Boolean).join(' · ')),
           h('div', { class: 'badges', style: { marginTop: '5px' } },
             (() => { const k = SB.wbk.ofWaffe(w); return h('span', { class: 'b' + (k && k.art ? ' ' + k.art : ''), title: k ? SB.wbk.label(k) : '' }, w.erlaubnis === 'frei' ? t('erlaubnisfrei') : k && k.art ? SB.wbk.artName(k.art) : t('WBK')); })(),
             w.ueberkontingent ? h('span', { class: 'b rot' }, t('Überkontingent')) : null,
+            SB.hinweise.faellig(w).length ? h('span', { class: 'b rot', title: SB.hinweise.faellig(w).map((x) => x.text).join(' · ') }, t('Wartung fällig')) : null,
             w.archiviert ? h('span', { class: 'b' }, t('archiviert')) : null)),
         h('div', { class: 'zahl' }, h('b', { class: 'num' }, SB.fmtNum(c.total, 0)), h('span', null, t('Schuss'))));
     })));
@@ -48,6 +49,21 @@
         oninput: (e) => { w[k] = SB.laenge.ausEingabe(parseFloat(String(e.target.value).replace(',', '.')), w.laengeEinheit); } }));
     });
     drawLen();
+    const hinBox = h('div');
+    const drawHin = () => hinBox.replaceChildren(...(w.hinweise || []).map((x) => {
+      const seit = SB.hinweise.seit(w, x);
+      const fertig = !!x.fertig;
+      return h('div', { class: 'karte', style: { margin: '6px 0', padding: '8px', opacity: fertig ? '.6' : '1' } },
+        ui.field(t('Hinweis'), ui.text(x.text || '', (v) => { x.text = v; }, { placeholder: t('z. B. Reinigen') })),
+        h('div', { class: 'zwei' },
+          ui.field(t('nach … Schuss'), h('input', { type: 'number', min: '1', inputmode: 'numeric', value: x.schuss || '', oninput: (e) => { x.schuss = e.target.value ? Math.max(1, parseInt(e.target.value, 10)) : null; } })),
+          h('label', { class: 'f', style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '22px' } }, h('input', { type: 'checkbox', style: { width: '22px', height: '22px', minHeight: 0 }, checked: !!x.wiederholen, onchange: (e) => { x.wiederholen = e.target.checked; } }), h('span', { style: { margin: 0, color: 'var(--ink)' } }, t('wiederkehrend')))),
+        h('div', { class: 'muted', style: { fontSize: '13px' } }, fertig ? t('Erledigt am {d}.', { d: SB.fmtDate(x.erledigt) }) : (x.schuss ? t('Seit dem Stand: {a} von {n} Schuss', { a: SB.fmtNum(seit, 0), n: SB.fmtNum(x.schuss, 0) }) : '') + (x.erledigt ? ' · ' + t('zuletzt erledigt am {d}', { d: SB.fmtDate(x.erledigt) }) : '')),
+        h('div', { class: 'btnzeile' },
+          fertig ? null : h('button', { class: 'btn sek klein', type: 'button', onclick: () => { SB.hinweise.erledigt(w, x); drawHin(); ui.toast(t('Als erledigt vermerkt. Mit „Speichern“ übernehmen.')); } }, t('Erledigt')),
+          h('button', { class: 'btn sek klein', type: 'button', onclick: () => { w.hinweise = w.hinweise.filter((y) => y !== x); drawHin(); } }, SB.icon('muell'), t('Entfernen'))));
+    }));
+    drawHin();
     const montBox = h('div');
     const drawMont = () => {
       if (w.visierungen.length < 2) { w.montiert = ''; montBox.replaceChildren(); return; }
@@ -126,8 +142,10 @@
         wbkBox.replaceChildren(h('div', { class: 'f' }, h('span', null, t('WBK')), h('div', { class: 'hinweis' }, t('Noch keine WBK angelegt.'), ' ', h('a', { href: '#/profil', onclick: () => ui.closeAll() }, t('Im Profil anlegen')))));
         return;
       }
-      const opts = [['', t('— keine Zuordnung —')]].concat(L.filter((k) => k.nr).map((k) => [k.nr, SB.wbk.label(k)]));
-      wbkBox.replaceChildren(ui.field(t('WBK'), ui.select(opts, w.wbkNr || '', (v) => set('wbkNr', v)), t('Karten mit Art, Nummer und Behörde verwaltest du im Profil.')));
+      if (SB.tresor.zu()) { wbkBox.replaceChildren(ui.field(t('WBK'), h('button', { class: 'btn sek', type: 'button', onclick: async () => { if ((await SB.sperre.fragen()) && (await SB.tresor.fragen())) drawWbk(); } }, SB.icon('schloss'), t('Tresor öffnen, um die WBK zu wählen')))); return; }
+      const opts = [['', t('— keine Zuordnung —')]].concat(L.filter((k) => k.nr).map((k) => [k.id, SB.wbk.label(k)]));
+      const cur = SB.wbk.ofWaffe(w);
+      wbkBox.replaceChildren(ui.field(t('WBK'), ui.select(opts, cur ? cur.id : '', (v) => { set('wbkId', v); set('wbkNr', ''); }), t('Karten mit Art, Nummer und Behörde verwaltest du im Profil.')));
     };
     drawWbk();
     // Favoriten-Disziplin: wird bei neuen Einträgen mit dieser Waffe vorausgewählt
@@ -155,7 +173,14 @@
       h('div', { class: 'f' }, h('span', null, t('Waffenart')), ui.seg([['KW', t('Kurzwaffe')], ['LW', t('Langwaffe')]], w.art, (v) => { set('art', v); drawLw(); drawAs(); drawBauart(); kalFeld.neu(); })),
       h('div', { class: 'zwei' },
         ui.field(t('Hersteller'), ui.text(w.hersteller, (v) => set('hersteller', v))),
-        ui.field(t('Seriennummer'), ui.text(w.serial, (v) => set('serial', v), { autocapitalize: 'characters' }))),
+        ui.field(t('Seriennummer'), (() => {
+          const box = h('div');
+          const draw = () => box.replaceChildren(SB.sperre.verdeckt() || SB.tresor.zu()
+            ? h('button', { class: 'btn sek', type: 'button', onclick: async () => { if ((await SB.sperre.fragen()) && (await SB.tresor.fragen())) draw(); } }, SB.icon('schloss'), t('Seriennummer anzeigen'))
+            : ui.text(w.serial, (v) => set('serial', v), { autocapitalize: 'characters' }));
+          draw();
+          return box;
+        })())),
       h('div', { class: 'f' }, h('span', null, t('Kaliber')), kalFeld),
       bauartBox,
       asBox,
@@ -164,7 +189,7 @@
         h('div', { class: 'hilfe' }, t('Offene Visierung und höchstens eine Optik (Zielfernrohr oder Rotpunkt). Im BDS ist Optik nur in der Freien Klasse erlaubt, im DSB bei Kurzwaffen nicht.'))),
       montBox,
       lwBox,
-      h('div', { class: 'zwei' },
+      h('div', { class: 'zwei lbl2' },
   ui.field(t('Kompensator / Mündungsbremse'), ui.select([['', t('— nicht angegeben —')], ['nein', t('keiner')], ['abnehmbar', t('vorhanden, abnehmbar')], ['fest', t('vorhanden, nicht entfernbar')]], w.kompensator || '', (v) => set('kompensator', v)), t('Nur in der Freien Klasse erlaubt, sonst muss er vor dem Wettkampf entfernt werden. Lässt er sich nicht entfernen, ist die Waffe Freie Klasse.')),
   ui.field(t('Griff'), ui.select([['', t('— nicht angegeben —')], ['standard', t('Standard')], ['einseitig', t('einseitig geformt')], ['form', t('Formgriff')]], w.griff || '', (v) => set('griff', v)), t('Standard: beidseitig annähernd gleich, mit der schwachen Hand sicher haltbar. Einseitig z. B. mit Daumenauflage, Formgriff mit Handballen-/Handgelenkauflage. Formgriffe sind nur in der Freien Klasse erlaubt, bei Mehrdistanz nur beidseitig gleiche Griffe.'))),
       ui.field(t('Haltepunkt'), ui.select(HALTE(), w.haltepunkt, (v) => set('haltepunkt', v))),
@@ -186,6 +211,10 @@
         h('input', { type: 'checkbox', style: { width: '22px', height: '22px', minHeight: 0 }, checked: !!w.ueberkontingent, onchange: (e) => set('ueberkontingent', e.target.checked) }),
         h('span', { style: { margin: 0, color: 'var(--ink)' } }, t('Überkontingentwaffe (§ 14 Abs. 5 WaffG, Wettkampfnachweis)'))),
       ui.field(t('Schüsse vor der App (Startstand)'), h('input', { type: 'number', min: '0', inputmode: 'numeric', value: w.startZaehler || '', oninput: (e) => set('startZaehler', Math.max(0, parseInt(e.target.value, 10) || 0)) }), t('Optional – der Zähler addiert die Schüsse aus dem Schießbuch dazu.')),
+      h('h4', { style: { margin: '14px 0 4px' } }, t('Hinweise (z. B. Wartung)')),
+      h('div', { class: 'muted', style: { fontSize: '12px' } }, t('Beispiel: „Reinigen“ nach 5000 Schuss. Die Schüsse werden ab dem Anlegen bzw. ab „Erledigt“ gezählt. Fällige Hinweise erscheinen am Waffenschrank und im Eintrag.')),
+      hinBox,
+      h('button', { class: 'btn sek klein', type: 'button', onclick: () => { (w.hinweise = w.hinweise || []).push(SB.hinweise.neu(w)); drawHin(); } }, SB.icon('plus'), t('Hinweis hinzufügen')),
       ui.field(t('Notizen'), h('textarea', { value: w.notiz || '', oninput: (e) => set('notiz', e.target.value) }))
     );
     const save = () => {

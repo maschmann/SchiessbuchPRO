@@ -29,8 +29,9 @@
         h('span', { style: { margin: 0, color: 'var(--ink)' } }, t('Sachkundenachweis im Backup mitsichern'))) : null,
       SB.state.profile.sachkunde ? h('div', { class: 'hilfe muted', style: { fontSize: '13px', marginTop: 0 } }, t('Deine Entscheidung: Der Nachweis enthält persönliche Daten. Mitsichern nur, wenn das Backup sicher liegt – am besten verschlüsselt.')) : null,
       h('div', { class: 'btnzeile voll' }, ...SB.io.exporters().map((x) =>
-        h('button', { class: 'btn' + (x.sek ? ' sek' : ''), type: 'button', onclick: () => x.run({ fotos: withFotos }) }, x.icon ? SB.icon(x.icon) : null, x.label()))),
+        h('button', { class: 'btn' + (x.sek ? ' sek' : ''), type: 'button', onclick: async () => { if (x.id === 'csv' && SB.tresor && SB.tresor.zu() && !(await SB.tresor.fragen())) return; x.run({ fotos: withFotos }); } }, x.icon ? SB.icon(x.icon) : null, x.label()))),
       h('div', { class: 'hilfe muted', style: { fontSize: '13px' } }, t('CSV öffnet sich in Excel/Numbers (Trennzeichen Semikolon, UTF-8). Das JSON-Backup enthält alles inkl. Unterschriften und Prüfsummen.')),
+      h('div', { class: 'hinweis' }, t('Das JSON-Backup enthält persönliche Daten wie WBK-Nummern und Adresse im Klartext. Zum Weitergeben oder Ablegen außerhalb dieses Geräts die verschlüsselte Sicherung nehmen. Zugangsdaten (Clubshot-Token) werden nie mitgesichert; nach dem Einspielen auf einem neuen Gerät trägst du sie neu ein.')),
 
       // eigene Abschnitte der Formate (verschlüsselt, Cloud, …)
       ...SB.io.sections().flatMap((x) => [
@@ -39,6 +40,7 @@
         x.build(() => withFotos)]),
 
       h('h3', null, t('Importieren')),
+      h('p', { class: 'muted', style: { fontSize: '14px', marginTop: 0 } }, t('Spiele nur Dateien ein, die von dir oder aus einer Quelle stammen, der du vertraust.')),
       h('div', { class: 'btnzeile' }, h('label', { class: 'btn sek', style: { cursor: 'pointer' } }, SB.icon('install'), t('Datei wählen (JSON oder CSV)'),
         h('input', { type: 'file', accept: '.json,.csv,application/json,text/csv,text/plain', hidden: true, onchange: async (ev) => {
           const f = ev.target.files && ev.target.files[0];
@@ -55,6 +57,7 @@
     if (!(await ui.confirm(t('Wirklich ALLE Daten auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.'), { danger: true, ok: t('Alles löschen') }))) return;
     const keep = SB.state.settings;
     keep.sync = SB.defaults().settings.sync;
+    if (SB.tresor) SB.tresor.neuLaden();
     SB.state = SB.defaults();
     SB.state.settings = keep;
     try { await SB.docs.del('sachkunde'); } catch (e) {}
